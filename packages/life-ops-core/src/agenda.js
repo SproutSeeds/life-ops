@@ -1,24 +1,33 @@
 import { compareItems, getItemTimestamp, normalizeItems } from "./model.js";
 
-function createDayBucket(baseDate, timeZone) {
-  const keyFormatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
+// Store the local calendar date at UTC midnight for date arithmetic only.
+// Adding 24 hours to an instant can skip or repeat a day at a DST transition.
+function calendarDate(instant, dateFormatter) {
+  const { year, month, day } = Object.fromEntries(
+    dateFormatter.formatToParts(instant).map(({ type, value }) => [type, value]),
+  );
+  const date = new Date(0);
+  date.setUTCFullYear(Number(year), Number(month) - 1, Number(day));
+  return date;
+}
+
+function createDayBuckets(cursor, days) {
   const labelFormatter = new Intl.DateTimeFormat("en-US", {
-    timeZone,
+    timeZone: "UTC",
     weekday: "short",
     month: "short",
     day: "numeric",
   });
 
-  return {
-    date: keyFormatter.format(baseDate),
-    label: labelFormatter.format(baseDate),
-    items: [],
-  };
+  return Array.from({ length: days }, () => {
+    const bucket = {
+      date: cursor.toISOString().slice(0, 10),
+      label: labelFormatter.format(cursor),
+      items: [],
+    };
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    return bucket;
+  });
 }
 
 function formatItemTime(item, timeZone) {
@@ -63,14 +72,14 @@ export function composeAgenda({
   const endMs = startMs + days * 24 * 60 * 60 * 1000;
   const normalizedItems = normalizeItems(items).filter((item) => includeStatuses.includes(item.status));
 
-  const dayBuckets = [];
-  const dayMap = new Map();
-  for (let offset = 0; offset < days; offset += 1) {
-    const day = new Date(startMs + offset * 24 * 60 * 60 * 1000);
-    const bucket = createDayBucket(day, resolvedTimeZone);
-    dayBuckets.push(bucket);
-    dayMap.set(bucket.date, bucket);
-  }
+  const dateFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: resolvedTimeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const dayBuckets = createDayBuckets(calendarDate(normalizedNow, dateFormatter), days);
+  const dayMap = new Map(dayBuckets.map((bucket) => [bucket.date, bucket]));
 
   const floatingItems = [];
   const countsByKind = {};
@@ -90,12 +99,7 @@ export function composeAgenda({
       continue;
     }
 
-    const dateKey = new Intl.DateTimeFormat("en-CA", {
-      timeZone: resolvedTimeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(timestamp));
+    const dateKey = calendarDate(millis, dateFormatter).toISOString().slice(0, 10);
 
     const bucket = dayMap.get(dateKey);
     if (!bucket) {

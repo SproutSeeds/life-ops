@@ -123,3 +123,34 @@ test("composeAgenda keeps untimed open items in a floating section", () => {
   assert.equal(agenda.floatingItems.length, 1);
   assert.equal(agenda.floatingItems[0].title, "Figure out share list");
 });
+
+test("composeAgenda keeps the Sunday after a late start before spring forward", () => {
+  const agenda = composeAgenda({
+    now: "2027-03-14T04:30:00Z", // Saturday 23:30 in New York
+    days: 3,
+    timeZone: "America/New_York",
+    items: [
+      { id: "sync", kind: "event", title: "Sync", startsAt: "2027-03-14T15:00:00Z" },
+    ],
+  });
+
+  assert.deepEqual(agenda.days.map((day) => day.date), ["2027-03-13", "2027-03-14", "2027-03-15"]);
+  assert.equal(agenda.days[1].label, "Sun, Mar 14");
+  assert.equal(agenda.days[1].items[0].id, "sync");
+  assert.equal(agenda.stats.scheduledItems, 1);
+});
+
+test("composeAgenda lists the 25-hour day once and keeps the following Monday", () => {
+  const agenda = composeAgenda({
+    now: "2027-11-06T04:30:00Z", // Saturday 00:30 in New York
+    days: 3,
+    timeZone: "America/New_York",
+    items: [
+      { id: "task", kind: "task", title: "Review", dueAt: "2027-11-08T15:00:00Z" },
+    ],
+  });
+
+  assert.deepEqual(agenda.days.map((day) => day.date), ["2027-11-06", "2027-11-07", "2027-11-08"]);
+  assert.equal(agenda.days[2].items[0].id, "task");
+  assert.equal(agenda.stats.scheduledItems, 1);
+});
